@@ -339,5 +339,64 @@ boyHtml=function(){const L=(hv.boy.rows||[]).filter(r=>r.k==='L');return _boyHtm
 const _draw=draw;draw=function(){_draw();if(!apLast)apPoll()};
 const _hostOut=hostOut;hostOut=function(){_hostOut();apPoll()};
 setInterval(apPoll,5000);
+
+// ---------- live Sunday quiz ----------
+let LV=null,lvT,lvC,lvSig='',lvAt=0,lvEnd=0,lvBusy=false,lvPick={},lvWeek=1;
+const lv=document.createElement('div');lv.id='lv';document.body.append(lv);
+document.head.insertAdjacentHTML('beforeend','<style>#lv{display:none;position:fixed;inset:0;z-index:99;overflow:auto;overscroll-behavior:contain;background:#FFF3E2;color:#141414;padding:8px;font-size:14px}#lv>div{max-width:520px;margin:auto}#lv button{margin:4px 0;padding:10px;width:100%}#lv .o{font-size:16px;text-align:left;border:3px solid transparent}#lv table{width:100%;border-collapse:collapse;background:#fff;border-radius:8px;font-size:13px}#lv td{padding:3px 6px;border-bottom:1px solid #FFE2B8}#lv td+td{text-align:right}#lv h3{margin:8px 0 3px;font-size:14px}#lv .big{font-size:34px;font-weight:900;text-align:center}</style>');
+const tbl=rows=>`<table>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</table>`;
+const top5=a=>'<h3>🏆 Top 5 teams</h3>'+tbl((a||[]).map((t,i)=>[`${i+1}. ${esc(t.name)}`,t.pts]));
+function lvOpen(host,w){LV={host};lvWeek=w;lvSig='';lvPick={};mode=host?'host':'live';lv.style.display='block';lv.innerHTML='<div><p>Connecting…</p></div>';lvPoll();clearInterval(lvC);lvC=setInterval(lvClock,100)}
+function lvClose(){const h=LV&&LV.host;LV=null;clearTimeout(lvT);clearInterval(lvC);lv.style.display='none';if(!h){mode='dash';dash()}}
+async function lvPoll(act){const me=LV;if(!me)return;clearTimeout(lvT);const t0=performance.now();
+try{const s=me.host?await rpc('br_live_host',{pass,w:lvWeek,act:act||'view'}):await rpc('br_live',{c:code,act:act||'state',w:lvWeek,choice:act==='answer'?lvPick.i:null});
+if(LV!==me)return;const half=(performance.now()-t0)/2;lvAt=performance.now()+s.wait-half;lvEnd=performance.now()+s.left-half;me.s=s;lvDraw()}
+catch(e){if(LV===me){const x=$('lvn');x?x.textContent='Reconnecting… '+(e.message||''):lv.innerHTML=`<div><p>${esc(e.message||'Reconnecting…')}</p><button class="dark" onclick="lvClose()">Back</button></div>`;lvSig=''}}
+if(LV===me){clearTimeout(lvT);lvT=setTimeout(lvPoll,900+Math.random()*400)}}
+function lvClock(){const s=LV&&LV.s;if(!s||s.phase!=='question')return;const w=lvAt-performance.now(),l=lvEnd-performance.now();
+const a=$('lvw'),b=$('lvq');if(!a)return;a.style.display=w>0?'block':'none';b.style.display=w>0?'none':'block';a.textContent='Get ready… '+Math.ceil(w/1000);
+$('lvs').textContent=Math.max(0,Math.ceil(l/1000));if(l<=0)document.querySelectorAll('#lv .o').forEach(x=>x.disabled=true)}
+function lvDraw(){const s=LV.s,H=LV.host,sig=JSON.stringify([s.phase,s.q,s.mine,s.correct,s.answered,s.status,H&&s.teams.map(t=>t.in),s.me,s.top5]);if(sig===lvSig)return;
+const same=lvSig&&JSON.parse(lvSig)[1]===s.q&&JSON.parse(lvSig)[0]===s.phase,y=same?lv.scrollTop:0,open=!!lv.querySelector('details[open]');lvSig=sig;
+let h=`<div style="display:flex;justify-content:space-between"><b>Week ${lvWeek} · ${s.q?`Q${s.q}/${s.of}`:'Waiting room'}</b><a onclick="lvClose()" style="cursor:pointer">✕ Close</a></div><small id="lvn"></small>`;
+const C=['#E5304A','#1667C9','#C96A00','#0E9B65'];
+const opts=(tap)=>s.options.map((o,i)=>{const p=s.mine?s.mine.picked:lvPick.q===s.q?lvPick.i:null,done=s.correct!=null;return `<button class="o" style="background:${done?(i===s.correct?'#0E9B65':'#999'):C[i]};color:#fff;${p===i?'border-color:#141414':''};opacity:${!done&&p!=null&&p!==i?.45:1}" ${tap&&p==null?`onclick="lvTap(${i})"`:'disabled'}>${'ABCD'[i]}. ${esc(o)}${p===i?' ⬅':''}</button>`}).join('');
+const q=()=>`<div id="lvw" class="big"></div><div id="lvq" style="display:none"><div class="big" id="lvs">30</div><p><b>${esc(s.body)}</b></p>${opts(!H)}</div>`;
+if(H){const T=s.teams,I=T.reduce((a,t)=>a+t.in,0),N=T.reduce((a,t)=>a+t.n,0),F=T.filter(t=>t.in===t.n).length;
+h+=tbl([['Boys joined',`${I} / ${N}`],['Boys still to join',N-I],['Teams joining',`${T.filter(t=>t.in).length} / ${T.length}`],['Teams complete',F]].concat(s.q?[['Answered this question',s.answered]]:[]));
+if(s.status==='draft')h+='<p><b>Open this week’s quiz on your dashboard first.</b></p>';
+if(s.phase==='lobby')h+=`<button style="background:#0E9B65;color:#fff;font-size:20px" onclick="if(confirm('Start the quiz for everyone?'))lvPoll('start')">▶ START QUIZ</button>`;
+if(s.phase==='question')h+=q();
+if(s.phase==='board')h+=`<button style="background:#F7941D;font-size:20px" onclick="this.disabled=true;lvPoll('next')">${s.q<s.of?'Next question ▶':'🏁 Finish quiz'}</button><p><b>Answer: ${'ABCD'[s.correct]}. ${esc(s.options[s.correct])}</b></p>`+top5(s.top5);
+if(s.phase==='done')h+='<div class="big">🏁 Quiz finished</div>'+top5(s.top5);
+h+=`<details ${open?'open':''}><summary><b>Who is missing</b></summary>${tbl(T.map(t=>[`${esc(t.name)}<br><small>${t.out.map(esc).join(', ')}</small>`,`${t.in}/${t.n}${t.in===t.n?' ✅':''}`]))}</details><button class="dark" onclick="if(confirm('REHEARSAL ONLY: erase all answers for this week and reset it?'))lvPoll('restart')">Reset this quiz</button>`}
+else{if(s.phase==='lobby')h+=`<div class="big">✅ You are in!</div><p style="text-align:center">${esc(s.name)}, wait here. The host starts the quiz for everyone.</p>`;
+if(s.phase==='question')h+=q()+(s.mine||lvPick.q===s.q?'<p><b>Answer locked. Waiting for the others…</b></p>':'');
+if(s.phase==='board'||s.phase==='done'){const m=s.me,t=s.team;h+=`<div class="big">${s.mine&&s.mine.points?'✅ +10':'❌ 0'}</div><div style="text-align:center">${'ABCD'[s.correct]}. ${esc(s.options[s.correct])}</div>`+(s.phase==='done'?'<p><b>🏁 Quiz finished. Well done!</b></p>':'')
++(m?tbl([['My quiz points',m.week],['My Sunday score',m.total],['My rank',m.rank],['My team rank',t?t.rank:'–']]):'')+top5(s.top5)
++(t?`<h3>👥 ${esc(t.name)} · ${t.total}</h3>`+tbl([['<small>Member</small>','<small>Quiz · Score</small>']].concat(t.members.map(x=>[esc(x.name),`${x.week} · ${x.total}`]))):'')}}
+lv.innerHTML='<div>'+h+'</div>';lv.scrollTop=y;lvClock()}
+async function lvTap(i){const s=LV.s;if(lvPick.q===s.q||performance.now()<lvAt||performance.now()>=lvEnd)return;lvPick={q:s.q,i};lvSig='';lvDraw();
+for(let k=0;k<4&&LV&&LV.s.q===s.q&&!LV.s.mine;k++)await lvPoll('answer')}
+play=function(){const w=data.quizzes.indexOf('open')+1;if(w)lvOpen(false,w)};
+async function lvReport(){try{const R=await rpc('br_live_report',{pass}),T={};R.forEach(r=>(T[r.team]=T[r.team]||[]).push(r));lv.style.display='block';
+lv.innerHTML='<div><a onclick="lv.style.display=\'none\'" style="cursor:pointer">✕ Close</a><h3>Sunday score split: quiz 85% + daily 15%</h3>'+Object.entries(T).map(([n,a])=>`<h3>${esc(n)}</h3>`+tbl([['<small>Boy</small>','<small>Quiz 85%</small>','<small>Daily 15%</small>','<small>Total</small>']].concat(a.map(r=>[esc(r.name),r.quiz,r.daily,r.total])))).join('')+'</div>'}catch(e){fail(e)}}
+// ---------- host: Sunday scores and questions ----------
+let QA=null;
+async function qaOpen(w){try{lvWeek=w;QA=await rpc('br_quiz_admin',{pass,w,act:'view'});lv.style.display='block';qaDraw()}catch(e){fail(e)}}
+function qaDraw(){lv.innerHTML=`<div><a onclick="lv.style.display='none'" style="cursor:pointer">✕ Close</a><h3>Week ${lvWeek}: replace questions</h3><small>One per line: Question | A | B | C | D | correct letter</small><textarea id="qat" rows="8">${esc(QA.questions.map(q=>[q.body,...q.options,'ABCD'[q.correct]].join(' | ')).join('\n'))}</textarea><button style="background:#F7941D" onclick="qaReplace()">Replace question set</button>
+<h3>Scores (out of ${QA.max})</h3><input placeholder="Search name or team" oninput="for(const r of lv.querySelectorAll('tr'))r.style.display=r.textContent.toLowerCase().includes(this.value.toLowerCase())?'':'none'"><table>${QA.boys.map((b,i)=>`<tr><td>${esc(b.name)}<br><small>${esc(b.team)}</small></td><td style="white-space:nowrap"><input id="qs${i}" type="number" value="${b.pts??''}" placeholder="–" style="width:64px;margin:0"> <button style="width:auto;padding:6px" onclick="qaScore(${i},'set')">Save</button> <button style="width:auto;padding:6px" onclick="qaScore(${i},'delete')">🗑</button></td></tr>`).join('')}</table></div>`}
+async function qaScore(i,act){const b=QA.boys[i],v=$('qs'+i).value;if(act==='set'&&v==='')return alert('Enter a score');if(act==='delete'&&!confirm(`Delete ${b.name}'s score for week ${lvWeek}? He will have 0 and cannot retake it.`))return;
+try{QA=await rpc('br_quiz_admin',{pass,w:lvWeek,act,data:{code:b.code,points:+v}});const y=lv.scrollTop;qaDraw();lv.scrollTop=y;alert('Saved.')}catch(e){fail(e)}}
+async function qaReplace(erase){const list=[];for(const [n,line] of $('qat').value.split('\n').entries()){if(!line.trim())continue;const p=line.split('|').map(x=>x.trim()),c='ABCD'.indexOf((p[5]||'').toUpperCase());if(p.length!==6||p[5].length!==1||c<0||p.some(x=>!x))return alert('Check line '+(n+1));list.push({body:p[0],options:p.slice(1,5),correct:c})}
+if(erase!==true&&!confirm(`Replace week ${lvWeek} with these ${list.length} questions?`))return;
+try{QA=await rpc('br_quiz_admin',{pass,w:lvWeek,act:'replace',data:{list,erase:erase===true}});qaDraw();alert(list.length+' questions saved. Check the quiz is open on your dashboard.')}
+catch(e){if(/ANSWERS_EXIST/.test(e.message)){if(confirm('Boys have already answered this week. Replacing will ERASE their scores for this week. Continue?'))qaReplace(true)}else fail(e)}}
+const lvBar=document.createElement('div');$('app').before(lvBar);
+setInterval(()=>{const on=mode==='host'&&!!pass;if(on&&!lvBar.innerHTML)lvBar.innerHTML='<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;padding:6px"><select id="lvwk" style="width:auto"><option value="1">Week 1</option><option value="2">Week 2</option><option value="3">Week 3</option><option value="4">Finale</option></select><button style="background:#E5304A;color:#fff" onclick="lvOpen(true,+$(\'lvwk\').value)">🎮 Live quiz control</button><button class="dark" onclick="lvReport()">📊 85/15 report</button><button class="dark" onclick="qaOpen(+$(\'lvwk\').value)">✏️ Scores &amp; questions</button></div>';if(!on&&mode!=='live'){lvBar.innerHTML='';if(LV&&LV.host){lvClose();}}},500);
+
+// keep the reader's place when the page refreshes itself, and never redraw over typing
+const keep=f=>function(...a){const e=document.activeElement;if(e&&$('app').contains(e)&&/INPUT|TEXTAREA|SELECT/.test(e.tagName)&&e.value)return;const y=scrollY;f.apply(this,a);if(y)scrollTo(0,y)};
+draw=keep(draw);pDraw=keep(pDraw);
 code?dash(true):home();
 </script></body></html>
