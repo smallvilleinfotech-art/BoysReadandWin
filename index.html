@@ -304,7 +304,15 @@ const mg=c=>{hv.sel=c;draw();scrollTo(0,0)};
 function mgCard(){const p=hv.sel&&data.players.find(x=>x.code===hv.sel);if(!p)return '';return card(`<h2>⚙ Manage ${esc(p.name)}${p.dq?' (disqualified)':''}${p.test?' (test account)':''}</h2><p><small>Code ${esc(p.code)} · ${esc(p.team)}</small></p><input id="mn" value="${esc(p.name)}"><button onclick="mgDo('rename',{name:$('mn').value})">Save name</button><select id="mt">${(data.teams||data.board).map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select><button onclick="mgDo('move',{team:+$('mt').value})">Move to team</button><input id="ap" type="number" placeholder="Reading points (+ or −)"><input id="ar" placeholder="Reason (required)"><button onclick="mgDo('adjust',{points:+$('ap').value,reason:$('ar').value})">Adjust reading points</button><div><button onclick="openBoy('${p.code}')">📋 View submissions</button><button class="dark" onclick="mgDo('newcode',{})">New code</button><button class="dark" onclick="mgDo('resetref',{})">Reset referral answer</button><button class="dark" onclick="mgDo('test',{on:${!p.test}})">${p.test?'Remove test flag':'Mark as test account'}</button><button class="dark" onclick="mgDo('dq',{on:${!p.dq}})">${p.dq?'Reinstate':'Disqualify'}</button><button style="background:#E5304A;color:#fff" onclick="mgDel()">Delete boy</button><button onclick="hv.sel=null;draw()">Close</button></div>`)}
 async function mgDo(a,x){const p=data.players.find(y=>y.code===hv.sel);if(!p)return;if(['dq','newcode','resetref','adjust'].includes(a)&&!confirm('Apply this change to '+p.name+'?'))return;x.code=p.code;if(await run('m_'+a,x)&&['dq','newcode'].includes(a))hv.sel=null;draw()}
 async function mgDel(){const p=data.players.find(y=>y.code===hv.sel);if(p&&confirm('Delete '+p.name+' permanently? All scores, answers and referrals for this boy are removed. This cannot be undone.')){if(await run('m_delete',{code:p.code}))hv.sel=null;draw()}}
-setInterval(async()=>{try{if(mode==='dash')dash();else if(mode==='quiz'&&!busy){data=await rpc('br_dash',{c:code});if($('team'))$('team').innerHTML=teamBox(data)}else if(mode==='host'&&(tab==='board'||tab==='exercise')){data=await admin2('view');draw()}}catch(e){}},8000);
+let lastTouch=0,autoBusy=false,autoAt=0;
+['scroll','touchstart','touchmove','wheel','pointerdown','keydown'].forEach(n=>addEventListener(n,()=>{lastTouch=Date.now()},{capture:true,passive:true}));
+setInterval(async()=>{if(document.hidden||autoBusy)return;autoBusy=true;try{
+if(mode==='dash'){if(Date.now()-autoAt>=24000){autoAt=Date.now();await dash()}}
+else if(mode==='quiz'&&!busy){data=await rpc('br_dash',{c:code});if($('team'))$('team').innerHTML=teamBox(data)}
+else if(mode==='host'&&(tab==='board'||tab==='exercise')&&Date.now()-lastTouch>20000){const t=tab,n=await admin2('view');
+// redraw only if something changed and the host is still idle on the same tab
+if(mode==='host'&&tab===t&&Date.now()-lastTouch>20000&&JSON.stringify(n)!==JSON.stringify(data)){data=n;draw()}}
+}catch(e){}autoBusy=false},8000);
 
 // ---------- appeals ----------
 let myAp=[];
@@ -402,7 +410,11 @@ const lvBar=document.createElement('div');$('app').before(lvBar);
 setInterval(()=>{const on=mode==='host'&&!!pass;if(on&&!lvBar.innerHTML)lvBar.innerHTML='<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;padding:6px"><select id="lvwk" style="width:auto"><option value="1">Week 1</option><option value="2">Week 2</option><option value="3">Week 3</option><option value="4">Finale</option></select><button style="background:#E5304A;color:#fff" onclick="lvOpen(true,+$(\'lvwk\').value)">🎮 Live quiz control</button><button class="dark" onclick="lvReport()">📊 Team scores</button><button class="dark" onclick="qaOpen(+$(\'lvwk\').value)">✏️ Scores &amp; questions</button></div>';if(!on&&mode!=='live'){lvBar.innerHTML='';if(LV&&LV.host){lvClose();}}},500);
 
 // keep the reader's place when the page refreshes itself, and never redraw over typing
-const keep=f=>function(...a){const e=document.activeElement;if(e&&$('app').contains(e)&&/INPUT|TEXTAREA|SELECT/.test(e.tagName)&&e.value)return;const y=scrollY;f.apply(this,a);if(y)scrollTo(0,y)};
+const keep=f=>function(...a){const app=$('app'),e=document.activeElement;if(e&&app.contains(e)&&/INPUT|TEXTAREA|SELECT/.test(e.tagName)&&e.value)return;
+const y=scrollY,inner=[...app.querySelectorAll('*')].map((x,i)=>[i,x.scrollTop,x.scrollLeft]).filter(p=>p[1]||p[2]);
+if(y)app.style.minHeight=app.offsetHeight+'px';f.apply(this,a);
+const all=app.querySelectorAll('*');inner.forEach(([i,t,l])=>{if(all[i]){all[i].scrollTop=t;all[i].scrollLeft=l}});
+if(y){scrollTo(0,y);setTimeout(()=>{app.style.minHeight=''},400)}};
 draw=keep(draw);pDraw=keep(pDraw);
 // ---------- live quiz: full-screen show ----------
 document.head.insertAdjacentHTML('beforeend',`<style>.scr{position:fixed;inset:0;height:100dvh;overflow:hidden;color:#fff;background:linear-gradient(135deg,#46178f,#8a2387,#c9540a,#46178f);background-size:300% 300%;animation:bgm 12s ease infinite}
